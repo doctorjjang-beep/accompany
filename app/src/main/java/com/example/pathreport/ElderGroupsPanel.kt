@@ -1,6 +1,7 @@
 package com.example.pathreport
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
@@ -11,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -25,10 +27,8 @@ internal fun ElderGroupsPanel(data: CareData, busy: Boolean, message: String,
     var deleting by remember { mutableStateOf<ElderGroup?>(null) }
     var menuGroupId by remember { mutableStateOf<String?>(null) }
     val selected = data.groups.find { it.id == selectedId }
-    CareTabs(listOf("어르신명단", "그룹관리", "현위치 바로 등록"), tab) { tab = it; selectedId = null }
-    if (tab == 2) {
-        QuickElderRegistration(busy, message, save)
-    } else if (tab == 0) {
+    CareTabs(listOf("어르신명단", "그룹관리"), tab.coerceIn(0, 1)) { tab = it; selectedId = null }
+    if (tab != 1) {
         Button(onClick = addElder, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("+ 어르신 추가") }
         Text("전체 ${data.elders.size}명", style = MaterialTheme.typography.bodySmall)
         if (data.elders.isEmpty()) Text("등록된 어르신이 없습니다. 어르신을 추가해 주세요.")
@@ -41,11 +41,18 @@ internal fun ElderGroupsPanel(data: CareData, busy: Boolean, message: String,
         ).filter { it.second.isNotEmpty() }
         sections.forEach { (groupName, members) ->
             CareBlueSection(whiteBackground = true) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(groupName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary)
-                    Text("${members.size}명", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(painterResource(R.drawable.ic_car), contentDescription = null,
+                            modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(groupName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("${members.size}명", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 members.forEachIndexed { index, elder ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

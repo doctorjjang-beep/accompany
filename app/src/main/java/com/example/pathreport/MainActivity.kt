@@ -176,6 +176,7 @@ fun CareApp(exportTrips: (Set<String>) -> Unit = {}, exporting: Boolean = false,
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(2) }
+    var placeRegistrationTab by remember { mutableStateOf(1) }
     var showUsageGuide by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf<List<PlaceDraft>?>(null) }
     var editing by remember { mutableStateOf(false) }
@@ -288,11 +289,9 @@ fun CareApp(exportTrips: (Set<String>) -> Unit = {}, exporting: Boolean = false,
                     }) { drafts = null; review = false }
                 }) { Text("확인하고 저장") } }, dismissButton = { TextButton(enabled = !busy, onClick = { review = false }) { Text("입력으로 돌아가기") } })
         } else {
-            if (tab == 0) Button(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp), enabled = !busy, onClick = {
-                if (tab == 0) { editing = false; showErrors = false; drafts = listOf(PlaceDraft()) }
-                else elderEditor = Elder(name = "")
-            }) { Text(if (tab == 0) "장소 추가 · 여러 장소 등록" else "어르신 추가") }
-            if (tab == 0) Text("전체 ${current.places.size}개", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (tab == 0) CareTabs(listOf("주소로 장소 등록", "현위치 바로 등록"), placeRegistrationTab) {
+                placeRegistrationTab = it
+            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tab == 2) {
                     TripScreen(current, busy, saveCrew = { change, done -> persist(change, done = done) }, message = message, tracking = tracking, requestLocation = {
@@ -309,6 +308,31 @@ fun CareApp(exportTrips: (Set<String>) -> Unit = {}, exporting: Boolean = false,
                         }
                     }, endTrip = ::finishTrip, exportTrips = exportTrips, exporting = exporting) { persist(it) }
                 } else if (tab == 0) {
+                    CareBlueSection(whiteBackground = true) {
+                        if (placeRegistrationTab == 1) {
+                            QuickElderRegistration(busy, "", save = { change, done -> persist(change, done = done) })
+                        } else {
+                            // Address input stays in memory, just like the other personal input fields.
+                            var address by remember { mutableStateOf("") }
+                            OutlinedTextField(value = address, onValueChange = { address = it },
+                                enabled = !busy, label = { Text("등록할 주소") },
+                                placeholder = { Text("도로명 또는 건물명 검색") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Button(enabled = !busy, onClick = {
+                                editing = false; showErrors = false
+                                drafts = listOf(PlaceDraft(address = address.trim()))
+                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                Text("주소 검색으로 장소 등록")
+                            }
+                            Text("주소를 검색해 승하차 장소를 등록해요. 여러 장소도 이어서 등록할 수 있어요.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("등록된 승하차 장소", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("전체 ${current.places.size}곳", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (current.places.isEmpty()) Text("등록된 장소가 없습니다. 장소를 추가해 주세요.")
                     current.places.sortedByKoreanName { it.name }.forEach { place -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -337,7 +361,10 @@ fun CareApp(exportTrips: (Set<String>) -> Unit = {}, exporting: Boolean = false,
         if (current != null && drafts == null) {
             FloatingCareNavigation(
                 labels = listOf("승하차장소", "어르신명단", "운행시작 및 기록"),
-                selected = tab, onSelect = { tab = it }
+                selected = tab, onSelect = {
+                    if (it == 0) placeRegistrationTab = 1
+                    tab = it
+                }
             )
         }
     }

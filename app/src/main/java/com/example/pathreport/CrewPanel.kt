@@ -1,18 +1,15 @@
 package com.example.pathreport
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 
 @Composable
 internal fun CrewSummary(crew: TripCrew?) {
@@ -50,13 +47,92 @@ internal fun CrewPanel(data: CareData, busy: Boolean, message: String,
     choosingDriver?.let { driver -> key(driver) {
         var ids by remember { mutableStateOf(if (driver) listOfNotNull(data.crewSelection.driverId).toSet() else data.crewSelection.companionIds.toSet()) }
         var deleting by remember { mutableStateOf<StaffMember?>(null) }
+        var managing by remember { mutableStateOf(false) }
+        var adding by remember { mutableStateOf(false) }
         // Personal input stays in memory; never include it in saved-instance state.
         var name by remember { mutableStateOf("") }
         val duplicate = data.staff.any { it.name.equals(name.trim(), true) }
         val available = data.staff.filter { driver || it.id != data.crewSelection.driverId }
         val validIds = ids.intersect(available.map { it.id }.toSet())
-        Dialog(onDismissRequest = { if (!busy) choosingDriver = null }, properties = DialogProperties(
-            usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        val selectedNames = available.filter { it.id in validIds }.sortedByKoreanName { it.name }.map { it.name }
+        CareEditorSheet(title = if (driver) "운전자 선택" else "동승자 선택", busy = busy,
+            dismiss = { choosingDriver = null }, dismissLabel = "닫기", footer = {
+                if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (selectedNames.isEmpty()) "선택된 ${if (driver) "운전자" else "동승자"} 없음"
+                        else if (driver) "${selectedNames.single()} 선택됨" else "동승자 ${selectedNames.size}명 선택됨",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(enabled = !busy && validIds.isNotEmpty(), onClick = { ids = emptySet() }) { Text("선택 해제") }
+                }
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), onClick = {
+                    save({ latest ->
+                        val selected = validIds.filter { id -> latest.staff.any { it.id == id } }
+                        val next = if (driver) {
+                            val id = selected.singleOrNull()
+                            latest.crewSelection.copy(driverId = id, companionIds = latest.crewSelection.companionIds.filterNot { it == id })
+                        } else latest.crewSelection.copy(companionIds = selected.filterNot { it == latest.crewSelection.driverId })
+                        latest.selectCrew(next)
+                    }, { choosingDriver = null })
+                }) {
+                    Text(when {
+                        busy -> "저장 중…"
+                        selectedNames.isEmpty() -> "${if (driver) "운전자" else "동승자"} 없이 선택 완료"
+                        driver -> "${selectedNames.single()}으로 선택 완료"
+                        else -> "동승자 ${selectedNames.size}명 선택 완료"
+                    })
+                }
+            }) {
+            Text(if (driver) "이번 운행을 담당할 직원을 선택해주세요."
+                else "함께 탑승할 직원을 선택해주세요. 여러 명 선택할 수 있어요.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("등록된 직원 ${available.size}명", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(enabled = !busy, onClick = { managing = !managing }) { Text(if (managing) "관리 완료" else "명단 관리") }
+            }
+            available.sortedByKoreanName { it.name }.forEach { person ->
+                val selected = person.id in validIds
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                    border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)) else null,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).toggleable(selected, enabled = !busy,
+                            role = if (driver) Role.RadioButton else Role.Checkbox,
+                            onValueChange = { checked -> ids = if (driver) setOf(person.id) else if (checked) ids + person.id else ids - person.id })
+                            .heightIn(min = 72.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (driver) RadioButton(selected = selected, onClick = null, enabled = !busy)
+                            else Checkbox(checked = selected, onCheckedChange = null, enabled = !busy)
+                            Spacer(Modifier.width(12.dp))
+                            Text(person.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        }
+                        if (managing) IconButton(enabled = !busy, onClick = { deleting = person }) {
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = "${person.name} 직원 삭제",
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                        } else if (selected) Text("선택됨", Modifier.padding(horizontal = 8.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (available.isEmpty()) Text("선택할 직원이 없습니다. 새 직원을 등록해주세요.", style = MaterialTheme.typography.bodyMedium)
+            if (!driver && data.crewSelection.driverId != null) Text("선택한 운전자는 동승자 목록에서 제외됩니다.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                onClick = { adding = !adding; if (!adding) name = "" }) {
+                Text(if (adding) "직원 등록 접기" else "+ 새 직원 등록")
+            }
+            if (adding) CareBlueSection(whiteBackground = true) {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("직원 이름") },
+                    singleLine = true, enabled = !busy, isError = duplicate, modifier = Modifier.fillMaxWidth())
+                if (duplicate) Text("같은 이름이 있습니다. 동명이인은 구분할 수 있는 이름으로 등록해 주세요.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                FilledTonalButton(enabled = !busy && name.isNotBlank() && !duplicate, onClick = {
+                    val person = StaffMember(name = name.trim())
+                    save({ it.withStaff(person) }, {
+                        ids = if (driver) setOf(person.id) else ids + person.id
+                        name = ""; adding = false
+                    })
+                }, modifier = Modifier.fillMaxWidth()) { Text("이름 등록") }
+            }
             deleting?.let { person ->
                 AlertDialog(onDismissRequest = { if (!busy) deleting = null },
                     title = { Text("직원을 삭제할까요?") },
@@ -70,56 +146,6 @@ internal fun CrewPanel(data: CareData, busy: Boolean, message: String,
                         save({ it.withoutStaff(person.id) }, { ids = ids - person.id; deleting = null })
                     }) { Text("직원 삭제", color = MaterialTheme.colorScheme.error) } },
                     dismissButton = { TextButton(enabled = !busy, onClick = { deleting = null }) { Text("취소") } })
-            }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.safeDrawingPadding().imePadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (driver) "운전자 선택" else "동승자 선택", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton(enabled = !busy, onClick = { choosingDriver = null }) { Text("취소") }
-                    }
-                    if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(if (driver) "운전할 직원 1명을 선택해 주세요." else "함께 탑승할 직원을 선택해 주세요. 운전자는 제외됩니다.")
-                        available.sortedByKoreanName { it.name }.forEach { person ->
-                            Surface(shape = MaterialTheme.shapes.medium, color = if (person.id in validIds) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f).toggleable(person.id in validIds, enabled = !busy,
-                                    role = if (driver) Role.RadioButton else Role.Checkbox,
-                                    onValueChange = { checked -> ids = if (driver) setOf(person.id) else if (checked) ids + person.id else ids - person.id })
-                                    .padding(12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (driver) RadioButton(selected = person.id in validIds, onClick = null, enabled = !busy)
-                                    else Checkbox(checked = person.id in validIds, onCheckedChange = null, enabled = !busy)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(person.name, Modifier.weight(1f))
-                                }
-                                TextButton(enabled = !busy, onClick = { deleting = person }) {
-                                    Text("삭제", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-                                }
-                                }
-                            }
-                        }
-                        if (available.isEmpty()) Text("선택할 직원이 없습니다. 아래에서 이름을 등록해 주세요.")
-                        HorizontalDivider()
-                        OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("등록할 직원 이름") },
-                            singleLine = true, enabled = !busy, isError = duplicate, modifier = Modifier.fillMaxWidth())
-                        if (duplicate) Text("같은 이름이 있습니다. 동명이인은 구분할 수 있는 이름으로 등록해 주세요.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(enabled = !busy && name.isNotBlank() && !duplicate, onClick = {
-                            val person = StaffMember(name = name.trim())
-                            save({ it.withStaff(person) }, { ids = if (driver) setOf(person.id) else ids + person.id; name = "" })
-                        }, modifier = Modifier.fillMaxWidth()) { Text("이름 등록") }
-                        TextButton(enabled = !busy, onClick = { ids = emptySet() }) { Text(if (driver) "선택 해제" else "동승자 없음") }
-                    }
-                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = {
-                        save({ latest ->
-                            val selected = validIds.filter { id -> latest.staff.any { it.id == id } }
-                            val next = if (driver) {
-                                val id = selected.singleOrNull()
-                                latest.crewSelection.copy(driverId = id, companionIds = latest.crewSelection.companionIds.filterNot { it == id })
-                            } else latest.crewSelection.copy(companionIds = selected.filterNot { it == latest.crewSelection.driverId })
-                            latest.selectCrew(next)
-                        }, { choosingDriver = null })
-                    }) { Text(if (busy) "저장 중…" else "선택 완료 · ${validIds.size}명") }
-                }
             }
         }
     } }
